@@ -42,3 +42,38 @@ the server's time zone.
   After the fix, both tests passed without changes. They check that the
   summary and email include all 8 leads, from midnight through the last
   millisecond of the day, and exclude leads from the days on either side.
+
+## 2. Leads today dropped to zero after a restart
+
+### How I reproduced it
+
+I submitted enquiries, checked the dashboard count, and restarted the
+backend. The counter dropped to zero even though the leads were still
+in the database.
+
+### Why it happened
+
+Each running copy of the API kept its own count in memory. A new copy
+started at zero and counted only enquiries it received. On AWS Lambda,
+two dashboard requests can reach different copies, so the count could
+drop even when nobody restarted the server.
+
+The old code also checked for a new day only when an enquiry arrived.
+Until then, the dashboard could still show yesterday's count.
+
+### What I changed
+
+In `server/app.js`, I removed the in-memory counter. Each time the
+dashboard requests `GET /api/stats`, the API counts leads in the shared
+database from midnight today in India up to, but excluding, midnight
+tomorrow. A lead received exactly at midnight belongs to the new day.
+
+### How I checked the fix
+
+- **Dashboard check.** After submitting a new enquiry, I saw the count
+  increase by one. It stayed the same after I restarted the backend
+  and refreshed the dashboard.
+- **Automated tests.** All six tests in `test/stats.test.js` failed before
+  the fix and passed afterwards. They cover existing leads, restarts,
+  multiple API instances, leads outside today, and the change of day
+  at midnight IST even when no new enquiry arrives.
