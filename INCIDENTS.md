@@ -146,3 +146,34 @@ response as for a missing lead. It does not return details or save a note.
 - **Automated tests.** Before the fix, 8 of the 13 tests in
   `test/access.test.js` failed. All 13 now pass, covering the list,
   lead details and adding notes for each role.
+
+## 5. Notes showed the author and date but no text
+
+### How I found the problem
+
+On Diya Pillai's lead, I could see the note author and timestamp, but
+the text was blank. The original text was still in the database in
+`body`. The API reads `content`, which was NULL for all 399 local notes.
+
+### Why it happened
+
+Migration 003 added `content` but copied text only where that new column
+already had a value. It skipped the old notes. The seed script also
+wrote only to `body`, so a fresh installation had the same problem.
+
+### What I changed
+
+The migration runner skips files it has already applied. I left 003
+unchanged and added 004 to copy `body` into `content` only when the
+content is missing and the original text exists. The seed script now
+fills both columns when creating sample notes.
+
+### How I checked the fix
+
+Three of the five regression tests failed before the fix. All five
+now pass, including checks for existing content, repeated migrations,
+API responses and fresh sample data.
+
+After running `npm run migrate`, I compared all 399 notes with the
+backup. Every missing text matched its original body. No other fields
+changed, including note IDs, authors, timestamps and lead IDs.
