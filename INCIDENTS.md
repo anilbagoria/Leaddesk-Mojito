@@ -177,3 +177,39 @@ API responses and fresh sample data.
 After running `npm run migrate`, I compared all 399 notes with the
 backup. Every missing text matched its original body. No other fields
 changed, including note IDs, authors, timestamps and lead IDs.
+
+## 6. One enquiry could create two leads and two thank-you emails
+
+### How I reproduced it
+
+I sent two requests with the same submission ID to an isolated test
+server. Both a double tap and a retry after success produced two leads
+and two thank-you messages in the outbox.
+
+### Why it happened
+
+The form already sent a submission ID, but the API sent an email before
+saving the lead and never checked whether it had processed that ID.
+The database allowed repeated IDs, so both requests could succeed.
+
+### What I changed
+
+Migration 005 makes each non-null submission ID unique. For historical
+duplicates, it keeps the ID on the earliest lead and clears that field
+on later copies. It preserves the leads, notes and emails.
+
+The API now saves the lead first. Only the request that creates the
+lead sends the email. A retry returns the original lead ID. The form
+also disables Send while waiting for a response.
+
+### How I checked the fix
+
+The automated tests now find one lead and one outbox message for each
+repeated submission, including concurrent requests to two app instances.
+Different IDs from the same email address still create separate leads.
+Requests without IDs keep their previous behaviour.
+
+### Remaining limitation
+
+If email delivery fails after the lead is saved, retrying the form
+does not resend the email. Email delivery needs a separate retry process.
