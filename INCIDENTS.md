@@ -77,3 +77,36 @@ tomorrow. A lead received exactly at midnight belongs to the new day.
   the fix and passed afterwards. They cover existing leads, restarts,
   multiple API instances, leads outside today, and the change of day
   at midnight IST even when no new enquiry arrives.
+
+## 3. The Leads page slowed down as the list grew
+
+### How I found the problem
+
+Chrome showed one request to `GET /api/leads` taking 47 ms locally.
+I counted the SQL queries behind that request. Loading 403 leads as
+an admin took 672 queries, including 403 note counts and 267 owner
+lookups. At about 10 ms per database round trip in production, those
+queries could add up to roughly 6.7 seconds of waiting.
+
+### Why it happened
+
+After loading the list, the API asked the database for each lead's
+note count and, if assigned, its owner's name. Each extra lead added
+one or two more trips to the database.
+
+### What I changed
+
+I replaced the loop in `server/app.js` with one query that joins leads
+to users and notes. A left join keeps leads with no owner or notes.
+Grouping by lead ID gives one row per lead, and counting note IDs
+returns zero when there are no notes.
+
+### How I checked the fix
+
+The regression test measured 19 queries for 10 leads and 669 for 400
+before the fix. Both sizes passed the same query limit after the fix.
+The tests also checked owner names, note counts and newest-first ordering.
+
+On the local database, the admin request now used just 2 queries, one
+to identify the user and one to fetch the list. It returned 403 unique
+leads and the note counts added up to all 399 notes in the database.
