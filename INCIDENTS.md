@@ -110,3 +110,39 @@ The tests also checked owner names, note counts and newest-first ordering.
 On the local database, the admin request now used just 2 queries, one
 to identify the user and one to fetch the list. It returned 403 unique
 leads and the note counts added up to all 399 notes in the database.
+
+## 4. Managers could see leads from other teams
+
+### How I found the problem
+
+I selected Ravi Menon, the Sales manager, and saw Accounts leads in
+the list. Switching to Meera Shah, the Accounts manager, showed Sales
+leads too. The API tests also showed that managers and members could
+open restricted leads and add notes to them.
+
+### Why it happened
+
+The list used the same rule for managers and admins, giving both access
+to every team. The routes for opening a lead and adding a note checked
+only that the user was signed in and the lead existed. They skipped the
+check for whether that user could access that lead.
+
+### What I changed
+
+I updated `leadScope` in `server/lib/access.js` and used it for all three
+actions in `server/app.js`. Admins can access all leads. Managers can
+access their own team's leads. Members can access leads in their team
+that are unassigned or assigned to them.
+
+If a lead is outside the user's scope, the API returns the same 404
+response as for a missing lead. It does not return details or save a note.
+
+### How I checked the fix
+
+- **Manual check.** I switched between all five users. The admin saw
+  403 leads. The Sales manager saw only the 266 Sales leads, and the
+  Accounts manager saw only the 137 Accounts leads. Both members saw
+  only their own or unassigned leads within their team.
+- **Automated tests.** Before the fix, 8 of the 13 tests in
+  `test/access.test.js` failed. All 13 now pass, covering the list,
+  lead details and adding notes for each role.
